@@ -11,9 +11,10 @@ namespace DTech.InAppFlex.Tests.EditorMode
     {
         private const BindingFlags NonPublicInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-        public static Product CreateProduct(string storeId, ProductType type, decimal price, string currency)
+        public static Product CreateProduct(string storeId, ProductType type, decimal price, string currency,
+                                            string logicalId = null)
         {
-            var definition = new ProductDefinition(storeId, type);
+            var definition = new ProductDefinition(logicalId ?? storeId, storeId, type);
             var metadata = new ProductMetadata(price.ToString(CultureInfo.InvariantCulture), storeId, storeId, currency, price);
             var product = (Product)Activator.CreateInstance(typeof(Product), NonPublicInstance, null, new object[] { definition, metadata }, null);
             typeof(Product).GetProperty(nameof(Product.availableToPurchase)).SetValue(product, true);

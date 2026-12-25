@@ -266,7 +266,7 @@ namespace DTech.InAppFlex
 
         private static string GetStoreId(Order order)
         {
-            string storeId = GetCartItem(order)?.Product?.definition?.id;
+            string storeId = GetCartItem(order)?.Product?.definition?.storeSpecificId;
             if (!string.IsNullOrEmpty(storeId))
             {
                 return storeId;
@@ -438,10 +438,15 @@ namespace DTech.InAppFlex
 
         private Product GetStoreProduct(IProductInfo productInfo)
         {
-            return productInfo?.Id != null && _productService != null &&
-                   _storeIdsByProductId.TryGetValue(productInfo.Id, out string storeId)
-                    ? _productService.GetProductById(storeId)
-                    : null;
+            if (productInfo?.Id == null || _productService == null ||
+                !_storeIdsByProductId.TryGetValue(productInfo.Id, out string storeId))
+            {
+                return null;
+            }
+
+            // Unity IAP searches its cache by logical ID before checking the actual store SKU.
+            Product product = _productService.GetProductById(storeId);
+            return product?.definition?.storeSpecificId == storeId ? product : null;
         }
 
         private void TryProcessNextPurchase()
@@ -461,7 +466,7 @@ namespace DTech.InAppFlex
 
         private bool IsCurrentPurchase(string storeId)
         {
-            return _isPurchaseProcessing && (string.IsNullOrEmpty(storeId) || storeId == _currentItem.Product.definition.id);
+            return _isPurchaseProcessing && (string.IsNullOrEmpty(storeId) || storeId == _currentItem.Product.definition.storeSpecificId);
         }
 
         private PurchaseResponse CreateResponse(IProductInfo productInfo, Order order, Product product)
@@ -719,27 +724,35 @@ namespace DTech.InAppFlex
             {
                 for (int i = 0; i < products.Count; i++)
                 {
-                    string storeId = products[i]?.definition?.id;
-                    if (!string.IsNullOrEmpty(storeId))
+                    string storeId = products[i]?.definition?.storeSpecificId;
+                    if (!string.IsNullOrEmpty(storeId) && _productsByStoreId.ContainsKey(storeId))
                     {
                         fetchedStoreIds.Add(storeId);
                     }
                 }
             }
 
-            if (fetchedStoreIds.Count == 0)
-            {
-                FailInitialization($"Store returned no products for {_productsByStoreId.Count} requested ones.");
-                return;
-            }
-
             var unresolvedStoreIds = new List<string>();
             foreach (string storeId in _productsByStoreId.Keys)
             {
-                if (!fetchedStoreIds.Contains(storeId))
+                Product cachedProduct = _productService.GetProductById(storeId);
+                if (cachedProduct != null && cachedProduct.definition?.storeSpecificId != storeId)
+                {
+                    // The shared Unity IAP cache would also resolve restored orders through this conflicting alias.
+                    FailInitialization($"Store ID '{storeId}' conflicts with a cached Unity IAP product.");
+                    return;
+                }
+
+                if (!fetchedStoreIds.Contains(storeId) || cachedProduct == null)
                 {
                     unresolvedStoreIds.Add(storeId);
                 }
+            }
+
+            if (unresolvedStoreIds.Count == _productsByStoreId.Count)
+            {
+                FailInitialization($"Store returned no products for {_productsByStoreId.Count} requested ones.");
+                return;
             }
 
             if (unresolvedStoreIds.Count > 0)

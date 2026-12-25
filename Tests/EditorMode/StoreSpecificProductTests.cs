@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using NUnit.Framework;
@@ -175,6 +176,104 @@ namespace DTech.InAppFlex.Tests.EditorMode
 
             Assert.IsTrue(_service.IsInitialized);
             Assert.AreEqual("custom.product", _products.LastRequested.Single().id);
+        }
+
+        [Test]
+        public void CachedCatalogAliasUsesActualSkuForPurchaseAndRecovery()
+        {
+            StoreFixtures.AddProduct(_collection, "coins", ProductType.Consumable, "legacy.coins");
+            StoreFixtures.AddStoreId(_collection, 0, "CustomStore", "real.coins");
+            Product alias = StoreFixtures.CreateProduct("real.coins", ProductType.Consumable, 2m, "USD",
+                "catalog.coins");
+            _products.AddProduct(alias);
+            _purchases.FetchedOrders = StoreFixtures.CreateOrders(StoreFixtures.CreatePendingOrder(alias, "restored"));
+            CreateService("CustomStore");
+            var responses = new List<IPurchaseResponse>();
+            _service.OnPurchased += responses.Add;
+            _service.Initialize();
+
+            Assert.IsTrue(_service.IsInitialized);
+            Assert.AreEqual("coins", responses.Single().ProductId);
+            Assert.IsTrue(responses.Single().IsRestored);
+            Assert.AreEqual(2m, _service.GetPrice("coins"));
+
+            _service.Purchase("coins", true);
+            Assert.AreSame(alias, _purchases.PurchasedProducts.Single());
+            PendingOrder order = StoreFixtures.CreatePendingOrder(alias, "new");
+            _purchases.RaisePending(order);
+
+            Assert.AreEqual(2, responses.Count);
+            Assert.AreEqual("coins", responses[1].ProductId);
+            Assert.IsFalse(responses[1].IsRestored);
+            Assert.IsTrue(responses[1].IsAutoConfirm);
+            Assert.AreSame(order, _purchases.ConfirmedOrders.Single());
+        }
+
+        [Test]
+        public void ConflictingCatalogAliasStopsInitializationBeforePurchaseRecovery()
+        {
+            StoreFixtures.AddProduct(_collection, "coins", ProductType.Consumable, "legacy.coins");
+            StoreFixtures.AddStoreId(_collection, 0, "CustomStore", "real.coins");
+            StoreFixtures.AddProduct(_collection, "vip", ProductType.Subscription, "catalog.coins");
+            Product alias = StoreFixtures.CreateProduct("real.coins", ProductType.Consumable, 2m, "USD",
+                "catalog.coins");
+            _products.AddProduct(alias);
+            // Unity IAP can return an updated fetch result but reject adding it to its existing product cache.
+            _products.FetchResultOverride = new List<Product>
+            {
+                StoreFixtures.CreateProduct("real.coins", ProductType.Consumable, 2m, "USD"),
+                StoreFixtures.CreateProduct("catalog.coins", ProductType.Subscription, 5m, "USD"),
+            };
+            CreateService("CustomStore");
+            LogAssert.Expect(ServiceFixture.StoreFailureLogType, new Regex("Store ID 'catalog.coins' conflicts"));
+
+            _service.Initialize();
+
+            Assert.IsFalse(_service.IsInitialized);
+            Assert.AreEqual(0, _purchases.FetchCalls);
+            Assert.IsEmpty(_purchases.PurchasedProducts);
+        }
+
+        [Test]
+        public void UnknownSkuCannotCompletePurchaseWithMatchingCatalogAlias()
+        {
+            StoreFixtures.AddProduct(_collection, "coins", ProductType.Consumable, "real.coins");
+            Product product = StoreFixtures.CreateProduct("real.coins", ProductType.Consumable, 2m, "USD");
+            _products.AddProduct(product);
+            CreateService("CustomStore");
+            var responses = new List<IPurchaseResponse>();
+            _service.OnPurchased += responses.Add;
+            _service.Initialize();
+            _service.Purchase("coins", true);
+
+            Product unrelated = StoreFixtures.CreateProduct("unconfigured", ProductType.Consumable, 3m, "USD",
+                "real.coins");
+            LogAssert.Expect(LogType.Warning, new Regex("Pending order for unconfigured product 'unconfigured'"));
+            _purchases.RaisePending(StoreFixtures.CreatePendingOrder(unrelated, "wrong"));
+
+            Assert.IsEmpty(responses);
+            Assert.IsEmpty(_purchases.ConfirmedOrders);
+            PendingOrder order = StoreFixtures.CreatePendingOrder(product, "correct");
+            _purchases.RaisePending(order);
+            Assert.AreEqual("coins", responses.Single().ProductId);
+            Assert.IsFalse(responses.Single().IsRestored);
+            Assert.AreSame(order, _purchases.ConfirmedOrders.Single());
+        }
+
+        [Test]
+        public void PurchaseAndPriceRejectMismatchedCachedSkuAfterInitialization()
+        {
+            StoreFixtures.AddProduct(_collection, "coins", ProductType.Consumable, "real.coins", 1.99f, "EUR");
+            _products.AddProduct(StoreFixtures.CreateProduct("real.coins", ProductType.Consumable, 2m, "USD"));
+            CreateService("CustomStore");
+            _service.Initialize();
+
+            _products.AddProduct(StoreFixtures.CreateProduct("different.sku", ProductType.Consumable, 20m, "USD",
+                "real.coins"));
+            Assert.AreEqual(1.99m, _service.GetPrice("coins"));
+            Assert.AreEqual("EUR", _service.GetStringCurrency("coins"));
+            _service.Purchase("coins", true);
+            Assert.IsEmpty(_purchases.PurchasedProducts);
         }
 
         private void CreateService(string storeName)

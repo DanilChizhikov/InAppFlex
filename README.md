@@ -92,7 +92,8 @@ For example, a product with `Id = coins` can have:
 The service captures the current default store from `UnityIAPServices.GetDefaultStore()` when it first creates the
 controller. A non-empty ID for that exact store wins; otherwise the original `StoreId` is used. If neither exists,
 the product is skipped. Conflicting IDs for the active store or two products resolving to the same SKU fail
-initialization instead of risking incorrect purchase delivery. Existing assets and implementations of
+initialization instead of risking incorrect purchase delivery, as do conflicts with shared Unity IAP catalog aliases.
+Existing assets and implementations of
 `IProductInfo` work without migration.
 
 For a registered custom Unity IAP store, call `UnityIAPServices.SetStoreAsDefault("MyCustomStore")` before calling
@@ -270,7 +271,7 @@ Restores purchases on the platforms where it is available. The first available a
   finished as soon as they arrived.
 - `OnPurchased` can be raised for purchases from an earlier session. Check `IsRestored` if the game shows a purchase
   result screen.
-- Use `IPurchaseResponse.ProductId` to find the product in the collection. `Product.definition.id` is the store ID.
+- Use `IPurchaseResponse.ProductId` to find the product in the collection. `Product.definition.storeSpecificId` is the actual store ID.
 
 ## Support
 InAppFlex is free and MIT-licensed. If it saves you time and you would like to help it grow, you can support its
