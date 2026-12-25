@@ -19,6 +19,7 @@ and Google Play.
 - [Usage](#usage)
     - [Setting up Products](#setting-up-products)
     - [Initializing the Service](#initializing-the-service)
+    - [Editor Fake Store dialog](#editor-fake-store-dialog)
     - [Making a Purchase](#making-a-purchase)
     - [Unfinished and Deferred Purchases](#unfinished-and-deferred-purchases)
     - [Restoring Purchases](#restoring-purchases)
@@ -139,6 +140,17 @@ private void Awake()
 Initialization connects to the store, fetches the products from the collection and then the purchases the player
 already owns. `OnInitializeFailed` is raised when the store cannot be reached, returns none of the products, or
 disconnects later. After that `IsInitialized` is `false` and `Initialize()` can be called again.
+
+### Editor Fake Store dialog
+
+In Unity Editor Play Mode, InAppFlex presents the built-in Unity IAP Fake Store requests in a compact UI Toolkit
+utility window. Approve or cancel a test purchase without using the legacy Game view IMGUI popup. Developer Fake
+Store mode also keeps Unity IAP's result selector. This only replaces the presentation; Unity IAP still handles
+the simulated purchase, and player builds and real stores are unchanged.
+
+Toggle **Tools → DTech → InAppFlex → Modern Fake Store Dialog** to restore Unity's original UI. Closing the utility
+window without responding returns control to the original dialog. If a Unity IAP update changes its internal
+dialog interface, the original Fake Store dialog remains available.
 
 ### Making a Purchase
 
