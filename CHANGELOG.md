@@ -31,6 +31,10 @@
 - A confirmation lost to a disconnect is sent again after the next successful `Initialize()`.
 
 ### Fixed
+- Pending orders received during initialization are delivered after initialization, including native StoreKit callbacks
+  that are absent from fetched purchase history. Duplicate deliveries no longer grant the same transaction again after
+  confirmation or while another purchase of the same product is active. Failed confirmations can be retried without
+  re-delivering purchases, and pending orders without a transaction ID are not granted.
 - Purchases in the queue were never started after initialization.
 - A purchase whose `Id` differs from its `StoreId` could not be bought and had no price.
 - `GetPrice` and `GetStringCurrency` threw before initialization for a product from the collection.

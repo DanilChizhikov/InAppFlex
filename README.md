@@ -139,7 +139,8 @@ private void OnPurchaseFailed(IPurchaseResponse response)
 With `Purchase(productId, autoConfirm: true)` the service confirms the purchase itself before raising `OnPurchased`.
 Without it the purchase stays pending in the store until `ConfirmPendingPurchase` is called, so a reward that was not
 granted because the game closed is not lost. `OnPurchaseConfirmed` reports the result of every confirmation, including
-a failed one.
+a failed one. To retry a failed confirmation, pass the original purchase response to `ConfirmPendingPurchase` again
+on a later frame, after the `OnPurchaseConfirmed` callback returns.
 
 ### Unfinished and Deferred Purchases
 A purchase can reach the game outside of a `Purchase` call: it was paid but not confirmed before the game closed, a

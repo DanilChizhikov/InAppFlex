@@ -24,6 +24,9 @@ namespace DTech.InAppFlex.Tests.EditorMode
         public int FetchCalls { get; private set; }
         public int RestoreCalls { get; private set; }
         public int PendingSubscribers => OnPurchasePending?.GetInvocationList().Length ?? 0;
+        public int ReentrantConfirmationCalls { get; private set; }
+
+        private string _confirmationResultKey;
 
         public void PurchaseProduct(Product product)
         {
@@ -36,6 +39,14 @@ namespace DTech.InAppFlex.Tests.EditorMode
 
         public void ConfirmPurchase(PendingOrder order)
         {
+            if (_confirmationResultKey != null && order.Info.TransactionID == _confirmationResultKey)
+            {
+                ReentrantConfirmationCalls++;
+                OnPurchaseConfirmed?.Invoke(new FailedOrder(order, PurchaseFailureReason.ExistingPurchasePending,
+                    "Confirmation is already in progress"));
+                return;
+            }
+
             ConfirmedOrders.Add(order);
         }
 
@@ -75,7 +86,16 @@ namespace DTech.InAppFlex.Tests.EditorMode
 
         public void RaiseConfirmed(Order order)
         {
-            OnPurchaseConfirmed?.Invoke(order);
+            string previousKey = _confirmationResultKey;
+            _confirmationResultKey = order.Info.TransactionID;
+            try
+            {
+                OnPurchaseConfirmed?.Invoke(order);
+            }
+            finally
+            {
+                _confirmationResultKey = previousKey;
+            }
         }
 
         public void RaiseFailed(FailedOrder order)
