@@ -4,6 +4,7 @@ using System.Reflection;
 using DTech.InAppFlex.Editor;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 using Object = UnityEngine.Object;
 
 namespace DTech.InAppFlex.Tests.EditorMode
@@ -95,6 +96,30 @@ namespace DTech.InAppFlex.Tests.EditorMode
             var other = _host.AddComponent<Camera>();
             Assert.IsFalse(FakeStoreDialogRequest.TryCreate(other, out _));
             Assert.IsTrue(other.enabled);
+        }
+
+        [Test]
+        public void PurchaseDialogLabelsTheNativeCatalogIdentifierAsProductId()
+        {
+            Configure(() => _approvals++, () => _cancellations++, null);
+            Invoke("ConfigureMainDialogText", "Do you want to Purchase catalog.coins?\n\n[Environment: FakeStore]",
+                "Buy", "Cancel");
+            Assert.IsTrue(FakeStoreDialogRequest.TryCreate(_native, out FakeStoreDialogRequest request));
+            var window = ScriptableObject.CreateInstance<FakeStoreDialogWindow>();
+            try
+            {
+                window.Initialize(request, null);
+                window.CreateGUI();
+
+                Assert.AreEqual("PRODUCT ID",
+                    window.rootVisualElement.Q<Label>(className: "fake-store__eyebrow").text);
+                Assert.AreEqual("catalog.coins",
+                    window.rootVisualElement.Q<Label>(className: "fake-store__detail").text);
+            }
+            finally
+            {
+                Object.DestroyImmediate(window);
+            }
         }
 
         private void Configure(Action approve, Action cancel, Action<int> select)

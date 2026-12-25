@@ -83,7 +83,7 @@ namespace DTech.InAppFlex.Editor
 
             var card = new VisualElement();
             card.AddToClassList("fake-store__card");
-            card.Add(NewLabel(purchase ? "PRODUCT SKU" : "REQUEST", "fake-store__eyebrow"));
+            card.Add(NewLabel(purchase ? "PRODUCT ID" : "REQUEST", "fake-store__eyebrow"));
             card.Add(NewLabel(detail, "fake-store__detail"));
             content.Add(card);
 
