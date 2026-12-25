@@ -17,6 +17,8 @@
   warning. Failure logs no longer contain transaction IDs or purchase tokens.
 
 ### Added
+- Optional product IDs per Unity IAP store (including registered custom stores). Existing `StoreId` values and
+  `IProductInfo` implementations remain compatible; the default ID is used when no store-specific override exists.
 - EditMode tests for `ProductCollection`, `InAppPurchaseService` and the order receipt parsing, run on every push and
   pull request to `master` and `develop`.
 - Releases: a pull request from `release/X.Y.Z` or `hotfix/X.Y.Z` into `master` is checked for the version, the

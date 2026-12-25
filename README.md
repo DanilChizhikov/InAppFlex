@@ -55,7 +55,7 @@ InAppFlex depends on `com.unity.purchasing`; Unity installs it automatically. Ev
 - 🛒 **Cross-Platform Support**: Works with both iOS and Android in-app purchases
 - 🔄 **Purchase Restoration**: Built-in support for restoring purchases across devices
 - 🔄 **Asynchronous Operations**: Non-blocking purchase flow with event-based callbacks
-- 🏷️ **Product Management**: Easy management of in-app products with platform-specific store IDs
+- 🏷️ **Product Management**: Easy management of in-app products with store-specific product IDs
 - 🧾 **Unfinished Purchases**: Purchases that were paid but not confirmed are delivered again on the next start
 - ⏳ **Deferred Purchases**: Ask to Buy and Google Play pending payments are reported instead of blocking the queue
 - 🔍 **Subscription Support**
@@ -69,9 +69,40 @@ InAppFlex depends on `com.unity.purchasing`; Unity installs it automatically. Ev
 Create a `ProductCollection` asset and add your in-app products:
 
 1. Right-click in the Project window → Create → DTech → InAppFlex → ProductCollection
-2. Add your products with their respective store IDs for different platforms
+2. Add your products and their default or store-specific product IDs
 3. Configure product types (Consumable, Non-Consumable, Subscription)
 4. Optionally set a default price and currency. They are returned while the store has not loaded the product metadata
+
+#### Store-specific product IDs
+
+A product's `Id` is the stable identifier used by game code. The existing `StoreId` is the default product
+identifier (SKU). Optionally, expand **Store Ids** in the product and add entries with **Store Name** and
+**Store Id**. Store names are case-sensitive Unity IAP identifiers, not OS names.
+
+For example, a product with `Id = coins` can have:
+
+| Store Name | Store Id |
+| --- | --- |
+| `GooglePlay` | `com.game.android.coins` |
+| `AppleAppStore` | `com.game.ios.coins` |
+| `MacAppStore` | `com.game.mac.coins` |
+| `fake` | `demo.coins` |
+| `MyCustomStore` | `my-store-coins` |
+
+The service captures the current default store from `UnityIAPServices.GetDefaultStore()` when it first creates the
+controller. A non-empty ID for that exact store wins; otherwise the original `StoreId` is used. If neither exists,
+the product is skipped. Conflicting IDs for the active store or two products resolving to the same SKU fail
+initialization instead of risking incorrect purchase delivery. Existing assets and implementations of
+`IProductInfo` work without migration.
+
+For a registered custom Unity IAP store, call `UnityIAPServices.SetStoreAsDefault("MyCustomStore")` before calling
+`Initialize()`. Store switching on a running service is not supported; dispose and create a new service for a different
+store. Store-specific IDs do not implement a store SDK; custom stores still require Unity IAP integration and an
+appropriate restore adapter if restoration is needed.
+
+Custom collections can optionally implement `IStoreSpecificProductInfo`. Its
+`GetStoreIdOverride(string storeName)` method returns the store's product ID, or null/empty for fallback.
+`productInfo.ResolveStoreId(storeName)` exposes the same resolution to consumers without changing `IProductInfo`.
 
 ### Initializing the Service
 
@@ -201,8 +232,8 @@ Represents an in-app product.
 #### Properties
 - `string Id` - The product's unique identifier
 - `ProductType Type` - The type of product (Consumable, NonConsumable, Subscription)
-- `string StoreId` - The product's identifier in the store
-- `decimal DefaultPrice` - The price returned by `GetPrice` while the store has no metadata for the product
+- `string StoreId` - The default product identifier used if no store-specific ID exists
+- `float DefaultPrice` - The price returned by `GetPrice` while the store has no metadata for the product
 - `string DefaultCurrency` - The currency returned by `GetStringCurrency` while the store has no metadata for the product
 
 ### `ProductCollection`
