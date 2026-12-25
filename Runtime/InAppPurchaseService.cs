@@ -461,6 +461,9 @@ namespace DTech.InAppFlex
                 _currentItem = item;
                 _isPurchaseProcessing = true;
                 _purchaseService.PurchaseProduct(item.Product);
+#if UNITY_EDITOR
+                EditorFakeStoreDialogBridge.Notify(_storeName);
+#endif
             }
         }
 
@@ -684,6 +687,9 @@ namespace DTech.InAppFlex
 
             _initializationStage = InitializationStage.FetchingProducts;
             _productService.FetchProducts(definitions);
+#if UNITY_EDITOR
+            EditorFakeStoreDialogBridge.Notify(_storeName);
+#endif
         }
 
         private void StoreDisconnectedHandler(StoreConnectionFailureDescription description)

@@ -146,7 +146,8 @@ disconnects later. After that `IsInitialized` is `false` and `Initialize()` can 
 In Unity Editor Play Mode, InAppFlex presents the built-in Unity IAP Fake Store requests in a compact UI Toolkit
 utility window. Approve or cancel a test purchase without using the legacy Game view IMGUI popup. Developer Fake
 Store mode also keeps Unity IAP's result selector. This only replaces the presentation; Unity IAP still handles
-the simulated purchase, and player builds and real stores are unchanged.
+the simulated purchase, and player builds and real stores are unchanged. InAppFlex captures its Fake Store
+requests synchronously before the Game view repaints.
 
 Toggle **Tools → DTech → InAppFlex → Modern Fake Store Dialog** to restore Unity's original UI. Closing the utility
 window without responding returns control to the original dialog. If a Unity IAP update changes its internal
