@@ -21,8 +21,11 @@ namespace DTech.InAppFlex
         private readonly HashSet<IRestoreAdapter> _restoreAdapters;
         private readonly Queue<PurchaseQueueItem> _purchaseQueue;
         private readonly Dictionary<string, IProductInfo> _productsByStoreId;
+        private readonly Dictionary<string, PendingOrder> _earlyPendingOrders;
+        private readonly HashSet<string> _handledOrderKeys;
         private readonly Dictionary<string, PurchaseResponse> _pendingResponses;
         private readonly Dictionary<string, PurchaseResponse> _confirmingResponses;
+        private readonly HashSet<string> _confirmationResultKeys;
         private readonly Dictionary<string, SubscriptionInfo> _subscriptions;
 
         public bool IsInitialized { get; private set; }
@@ -32,6 +35,7 @@ namespace DTech.InAppFlex
         private IPurchaseService _purchaseService;
         private bool _isSubscribed;
         private InitializationStage _initializationStage;
+        private int _lifecycleVersion;
         private string _disconnectMessage;
         private PurchaseQueueItem _currentItem;
         private bool _isPurchaseProcessing;
@@ -43,8 +47,11 @@ namespace DTech.InAppFlex
             _restoreAdapters = new HashSet<IRestoreAdapter>(restoreAdapters);
             _purchaseQueue = new Queue<PurchaseQueueItem>();
             _productsByStoreId = new Dictionary<string, IProductInfo>();
+            _earlyPendingOrders = new Dictionary<string, PendingOrder>();
+            _handledOrderKeys = new HashSet<string>();
             _pendingResponses = new Dictionary<string, PurchaseResponse>();
             _confirmingResponses = new Dictionary<string, PurchaseResponse>();
+            _confirmationResultKeys = new HashSet<string>();
             _subscriptions = new Dictionary<string, SubscriptionInfo>();
         }
 
@@ -78,6 +85,7 @@ namespace DTech.InAppFlex
                 _purchaseService = storeController;
             }
 
+            _lifecycleVersion++;
             Subscribe();
             _productsByStoreId.Clear();
             for (int i = 0; i < _productCollection.Count; i++)
@@ -179,6 +187,12 @@ namespace DTech.InAppFlex
             }
 
             string key = GetOrderKey(purchaseResponse.Order);
+            if (_confirmationResultKeys.Contains(key))
+            {
+                Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Retry {purchaseResponse.ProductId} after the confirmation callback returns.");
+                return;
+            }
+
             if (!_pendingResponses.Remove(key))
             {
                 Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Pending purchase {purchaseResponse.ProductId} is already confirmed or unknown.");
@@ -232,8 +246,11 @@ namespace DTech.InAppFlex
 
         public void Dispose()
         {
+            _lifecycleVersion++;
             Unsubscribe();
             _purchaseQueue.Clear();
+            _earlyPendingOrders.Clear();
+            _handledOrderKeys.Clear();
             _pendingResponses.Clear();
             _confirmingResponses.Clear();
             _subscriptions.Clear();
@@ -265,6 +282,11 @@ namespace DTech.InAppFlex
         }
 
         private static string GetOrderKey(Order order) => order?.Info?.TransactionID ?? string.Empty;
+
+        private static void LogMissingPendingTransaction()
+        {
+            Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Pending order without a transaction ID is skipped.");
+        }
 
         private static void Raise(Action<IPurchaseResponse> handler, IPurchaseResponse response)
         {
@@ -468,22 +490,53 @@ namespace DTech.InAppFlex
             return true;
         }
 
-        private void DeliverRestoredPurchase(PendingOrder order)
+        private bool IsHandledOrder(string key, PendingOrder order)
         {
-            string key = GetOrderKey(order);
-            if (_pendingResponses.ContainsKey(key) || _confirmingResponses.ContainsKey(key))
+            if (_pendingResponses.TryGetValue(key, out PurchaseResponse response))
+            {
+                response.Order = order;
+            }
+
+            return _handledOrderKeys.Contains(key);
+        }
+
+        private void DeliverRestoredPurchase(string key, PendingOrder order, bool retryConfirmation = false)
+        {
+            if (retryConfirmation && _confirmingResponses.TryGetValue(key, out PurchaseResponse confirmingResponse))
+            {
+                confirmingResponse.Order = order;
+                _purchaseService.ConfirmPurchase(order);
+                return;
+            }
+
+            if (IsHandledOrder(key, order) ||
+                !TryCreatePendingResponse(order, false, true, out PurchaseResponse response))
             {
                 return;
             }
 
-            if (!TryCreatePendingResponse(order, false, true, out PurchaseResponse response))
-            {
-                return;
-            }
-
+            _handledOrderKeys.Add(key);
             _pendingResponses[key] = response;
             Debug.Log($"[{nameof(InAppPurchaseService)}] Restored pending purchase {response.ProductId}, transactionRef={OrderReceiptReader.GetLogReference(key)}.");
             Raise(OnPurchased, response);
+        }
+
+        private void DeliverEarlyPendingPurchases(int lifecycleVersion)
+        {
+            var keys = new List<string>(_earlyPendingOrders.Keys);
+            foreach (string key in keys)
+            {
+                if (!IsInitialized || _lifecycleVersion != lifecycleVersion)
+                {
+                    return;
+                }
+
+                if (_earlyPendingOrders.TryGetValue(key, out PendingOrder order))
+                {
+                    _earlyPendingOrders.Remove(key);
+                    DeliverRestoredPurchase(key, order, true);
+                }
+            }
         }
 
         private void CacheSubscriptions(Order order)
@@ -651,6 +704,7 @@ namespace DTech.InAppFlex
                 return;
             }
 
+            int lifecycleVersion = _lifecycleVersion;
             for (int i = 0; i < orders.ConfirmedOrders.Count; i++)
             {
                 CacheSubscriptions(orders.ConfirmedOrders[i]);
@@ -662,29 +716,44 @@ namespace DTech.InAppFlex
             }
 
             bool isInitializing = _initializationStage == InitializationStage.FetchingPurchases;
-            if (isInitializing)
+            for (int i = 0; i < orders.PendingOrders.Count; i++)
+            {
+                if (_lifecycleVersion != lifecycleVersion)
+                {
+                    return;
+                }
+
+                PendingOrder order = orders.PendingOrders[i];
+                string key = GetOrderKey(order);
+                if (string.IsNullOrEmpty(key))
+                {
+                    LogMissingPendingTransaction();
+                    continue;
+                }
+
+                if (!IsInitialized || _earlyPendingOrders.ContainsKey(key))
+                {
+                    if (!IsHandledOrder(key, order) || _confirmingResponses.ContainsKey(key))
+                    {
+                        _earlyPendingOrders[key] = order;
+                    }
+
+                    continue;
+                }
+
+                DeliverRestoredPurchase(key, order);
+            }
+
+            if (isInitializing && _lifecycleVersion == lifecycleVersion)
             {
                 _initializationStage = InitializationStage.None;
                 IsInitialized = true;
                 Debug.Log($"[{nameof(InAppPurchaseService)}] Purchasing was been initialized!");
                 OnInitialized?.Invoke();
-            }
-
-            if (!IsInitialized)
-            {
-                return;
-            }
-
-            for (int i = 0; i < orders.PendingOrders.Count; i++)
-            {
-                PendingOrder order = orders.PendingOrders[i];
-                if (isInitializing && _confirmingResponses.ContainsKey(GetOrderKey(order)))
+                if (IsInitialized && _lifecycleVersion == lifecycleVersion)
                 {
-                    _purchaseService.ConfirmPurchase(order);
-                    continue;
+                    DeliverEarlyPendingPurchases(lifecycleVersion);
                 }
-
-                DeliverRestoredPurchase(order);
             }
         }
 
@@ -703,6 +772,33 @@ namespace DTech.InAppFlex
         private void PurchasePendingHandler(PendingOrder order)
         {
             CacheSubscriptions(order);
+            string key = GetOrderKey(order);
+            if (string.IsNullOrEmpty(key))
+            {
+                LogMissingPendingTransaction();
+                if (IsCurrentPurchase(GetStoreId(order)))
+                {
+                    FailCurrentPurchase(PurchaseFailureReason.Unknown, "Pending order has no transaction ID.");
+                }
+
+                return;
+            }
+
+            if (!IsInitialized || _earlyPendingOrders.ContainsKey(key))
+            {
+                if (!IsHandledOrder(key, order) || _confirmingResponses.ContainsKey(key))
+                {
+                    _earlyPendingOrders[key] = order;
+                }
+
+                return;
+            }
+
+            if (IsHandledOrder(key, order))
+            {
+                return;
+            }
+
             if (IsCurrentPurchase(GetStoreId(order)))
             {
                 if (!TryCreatePendingResponse(order, _currentItem.AutoConfirm, false, out PurchaseResponse response))
@@ -711,7 +807,8 @@ namespace DTech.InAppFlex
                     return;
                 }
 
-                _pendingResponses[GetOrderKey(order)] = response;
+                _handledOrderKeys.Add(key);
+                _pendingResponses[key] = response;
                 if (response.IsAutoConfirm)
                 {
                     ConfirmPendingPurchase(response);
@@ -721,10 +818,7 @@ namespace DTech.InAppFlex
                 return;
             }
 
-            if (IsInitialized)
-            {
-                DeliverRestoredPurchase(order);
-            }
+            DeliverRestoredPurchase(key, order);
         }
 
         private void PurchaseConfirmedHandler(Order order)
@@ -760,6 +854,7 @@ namespace DTech.InAppFlex
             }
             else
             {
+                _pendingResponses[key] = pendingResponse;
                 FailedOrder failedOrder = order as FailedOrder;
                 response.Status = PurchaseStatus.Failure;
                 response.FailureReason = failedOrder?.FailureReason ?? PurchaseFailureReason.Unknown;
@@ -767,10 +862,19 @@ namespace DTech.InAppFlex
                 Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Confirm {response.ProductId} failed: reason={response.FailureReason}, transactionRef={OrderReceiptReader.GetLogReference(key)}");
             }
 
-            Raise(OnPurchaseConfirmed, response);
-            if (IsInitialized)
+            _confirmationResultKeys.Add(key);
+            try
             {
-                _purchaseService.FetchPurchases();
+                int lifecycleVersion = _lifecycleVersion;
+                Raise(OnPurchaseConfirmed, response);
+                if (IsInitialized && _lifecycleVersion == lifecycleVersion)
+                {
+                    _purchaseService.FetchPurchases();
+                }
+            }
+            finally
+            {
+                _confirmationResultKeys.Remove(key);
             }
         }
 

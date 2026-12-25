@@ -140,6 +140,120 @@ namespace DTech.InAppFlex.Tests.EditorMode
         }
 
         [Test]
+        public void NativePendingOrderBeforeInitializationIsDeliveredAfterInitialized()
+        {
+            var events = new List<string>();
+            _fixture.Service.OnInitialized += () => events.Add("initialized");
+            _fixture.Service.OnPurchased += response => events.Add($"purchased:{response.ProductId}");
+            _fixture.Purchases.FetchedOrders = null;
+            _fixture.Service.Initialize();
+            PendingOrder order = StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1");
+
+            _fixture.Purchases.RaisePending(order);
+
+            Assert.IsFalse(_fixture.Service.IsInitialized);
+            Assert.IsEmpty(events);
+            _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders();
+            _fixture.Purchases.FetchPurchases();
+
+            CollectionAssert.AreEqual(new[] { "initialized", "purchased:coins" }, events);
+            IPurchaseResponse restored = _fixture.Purchased[0];
+            Assert.IsTrue(restored.IsRestored);
+            Assert.IsFalse(restored.IsAutoConfirm);
+            Assert.IsEmpty(_fixture.Purchases.ConfirmedOrders);
+        }
+
+        [Test]
+        public void NativeAndFetchedStartupOrderIsDeliveredOnce()
+        {
+            _fixture.Purchases.FetchedOrders = null;
+            _fixture.Service.Initialize();
+            PendingOrder order = StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1");
+            _fixture.Purchases.RaisePending(order);
+
+            _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders(order);
+            _fixture.Purchases.FetchPurchases();
+            _fixture.Purchases.RaisePending(order);
+
+            Assert.AreEqual(1, _fixture.Purchased.Count);
+            Assert.IsTrue(_fixture.Purchased[0].IsRestored);
+        }
+
+        [Test]
+        public void StartupOrderDoesNotCompletePurchaseStartedByInitializedSubscriber()
+        {
+            PendingOrder restoredOrder = StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1");
+            _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders(restoredOrder);
+            _fixture.Service.OnInitialized += () =>
+            {
+                _fixture.Service.Purchase("coins", true);
+                _fixture.Purchases.RaisePending(restoredOrder);
+            };
+
+            _fixture.Service.Initialize();
+
+            Assert.AreEqual(1, _fixture.Purchased.Count);
+            Assert.IsTrue(_fixture.Purchased[0].IsRestored);
+            Assert.IsFalse(_fixture.Purchased[0].IsAutoConfirm);
+            Assert.IsEmpty(_fixture.Purchases.ConfirmedOrders);
+            _fixture.Purchases.RaisePending(StoreFixtures.CreatePendingOrder(_fixture.Coins, "t2"));
+
+            Assert.AreEqual(2, _fixture.Purchased.Count);
+            Assert.IsFalse(_fixture.Purchased[1].IsRestored);
+            Assert.IsTrue(_fixture.Purchased[1].IsAutoConfirm);
+            Assert.AreEqual(1, _fixture.Purchases.ConfirmedOrders.Count);
+        }
+
+        [Test]
+        public void NativeStartupPendingOrderIsDeliveredDespiteConfirmedSnapshotEntry()
+        {
+            _fixture.Purchases.FetchedOrders = null;
+            _fixture.Service.Initialize();
+            PendingOrder order = StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1");
+            _fixture.Purchases.RaisePending(order);
+
+            ConfirmedOrder confirmed = StoreFixtures.CreateConfirmedOrder(_fixture.Coins, "t1");
+            _fixture.Purchases.FetchedOrders = new Orders(new[] { confirmed }, new PendingOrder[0],
+                new DeferredOrder[0]);
+            _fixture.Purchases.FetchPurchases();
+            _fixture.Purchases.RaisePending(order);
+
+            Assert.IsTrue(_fixture.Service.IsInitialized);
+            Assert.AreEqual(1, _fixture.Purchased.Count);
+            Assert.IsTrue(_fixture.Purchased[0].IsRestored);
+            Assert.IsFalse(_fixture.Purchased[0].IsAutoConfirm);
+        }
+
+        [Test]
+        public void DisposeDuringInitializedDoesNotReplayPreviousPendingOrders()
+        {
+            _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders(
+                StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1"));
+            _fixture.Service.OnInitialized += _fixture.Service.Dispose;
+
+            _fixture.Service.Initialize();
+
+            Assert.IsFalse(_fixture.Service.IsInitialized);
+            Assert.IsEmpty(_fixture.Purchased);
+        }
+
+        [Test]
+        public void StartupOrdersWithoutTransactionIdsAreNotDelivered()
+        {
+            _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders(
+                StoreFixtures.CreatePendingOrder(_fixture.Coins, string.Empty),
+                StoreFixtures.CreatePendingOrder(_fixture.NoAds, string.Empty));
+            LogAssert.Expect(LogType.Warning, new Regex("Pending order without a transaction ID is skipped"));
+            LogAssert.Expect(LogType.Warning, new Regex("Pending order without a transaction ID is skipped"));
+
+            _fixture.Service.Initialize();
+
+            Assert.IsTrue(_fixture.Service.IsInitialized);
+            Assert.IsEmpty(_fixture.Purchased);
+            Assert.IsEmpty(_fixture.Purchases.ConfirmedOrders);
+        }
+
+        [Test]
         public void RestoredPendingOrderIsDeliveredOnce()
         {
             _fixture.Purchases.FetchedOrders = StoreFixtures.CreateOrders(StoreFixtures.CreatePendingOrder(_fixture.Coins, "t1"));
