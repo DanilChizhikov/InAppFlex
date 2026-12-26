@@ -15,6 +15,7 @@ namespace DTech.InAppFlex.Tests.EditorMode
         public IAppleStoreExtendedProductService Apple => null;
         public int FetchCalls { get; private set; }
         public List<ProductDefinition> LastRequested { get; private set; }
+        public List<Product> FetchResultOverride { get; set; }
 
         public void AddProduct(Product product)
         {
@@ -40,11 +41,18 @@ namespace DTech.InAppFlex.Tests.EditorMode
         {
             FetchCalls++;
             LastRequested = productDefinitions;
+            if (FetchResultOverride != null)
+            {
+                OnProductsFetched?.Invoke(FetchResultOverride);
+                return;
+            }
+
             var fetched = new List<Product>();
             var missing = new List<ProductDefinition>();
             foreach (ProductDefinition definition in productDefinitions)
             {
-                if (_products.TryGetValue(definition.id, out Product product))
+                Product product = GetProductById(definition.id);
+                if (product != null)
                 {
                     fetched.Add(product);
                 }
@@ -72,7 +80,20 @@ namespace DTech.InAppFlex.Tests.EditorMode
 
         public Product GetProductById(string productId)
         {
-            return _products.TryGetValue(productId, out Product product) ? product : null;
+            if (_products.TryGetValue(productId, out Product product))
+            {
+                return product;
+            }
+
+            foreach (Product candidate in _products.Values)
+            {
+                if (candidate.definition.storeSpecificId == productId)
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
         }
     }
 }

@@ -11,9 +11,10 @@ namespace DTech.InAppFlex.Tests.EditorMode
     {
         private const BindingFlags NonPublicInstance = BindingFlags.Instance | BindingFlags.NonPublic;
 
-        public static Product CreateProduct(string storeId, ProductType type, decimal price, string currency)
+        public static Product CreateProduct(string storeId, ProductType type, decimal price, string currency,
+                                            string logicalId = null)
         {
-            var definition = new ProductDefinition(storeId, type);
+            var definition = new ProductDefinition(logicalId ?? storeId, storeId, type);
             var metadata = new ProductMetadata(price.ToString(CultureInfo.InvariantCulture), storeId, storeId, currency, price);
             var product = (Product)Activator.CreateInstance(typeof(Product), NonPublicInstance, null, new object[] { definition, metadata }, null);
             typeof(Product).GetProperty(nameof(Product.availableToPurchase)).SetValue(product, true);
@@ -61,6 +62,19 @@ namespace DTech.InAppFlex.Tests.EditorMode
             product.FindPropertyRelative("<StoreId>k__BackingField").stringValue = storeId;
             product.FindPropertyRelative("<DefaultPrice>k__BackingField").doubleValue = defaultPrice;
             product.FindPropertyRelative("<DefaultCurrency>k__BackingField").stringValue = defaultCurrency;
+            product.FindPropertyRelative("_storeIds").arraySize = 0;
+            serializedCollection.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        public static void AddStoreId(ProductCollection collection, int productIndex, string storeName, string storeId)
+        {
+            var serializedCollection = new SerializedObject(collection);
+            SerializedProperty product = serializedCollection.FindProperty("_products").GetArrayElementAtIndex(productIndex);
+            SerializedProperty storeIds = product.FindPropertyRelative("_storeIds");
+            int index = storeIds.arraySize++;
+            SerializedProperty entry = storeIds.GetArrayElementAtIndex(index);
+            entry.FindPropertyRelative("<StoreName>k__BackingField").stringValue = storeName;
+            entry.FindPropertyRelative("<StoreId>k__BackingField").stringValue = storeId;
             serializedCollection.ApplyModifiedPropertiesWithoutUndo();
         }
     }

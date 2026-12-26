@@ -21,6 +21,7 @@ namespace DTech.InAppFlex
         private readonly HashSet<IRestoreAdapter> _restoreAdapters;
         private readonly Queue<PurchaseQueueItem> _purchaseQueue;
         private readonly Dictionary<string, IProductInfo> _productsByStoreId;
+        private readonly Dictionary<string, string> _storeIdsByProductId;
         private readonly Dictionary<string, PendingOrder> _earlyPendingOrders;
         private readonly HashSet<string> _handledOrderKeys;
         private readonly Dictionary<string, PurchaseResponse> _pendingResponses;
@@ -30,6 +31,7 @@ namespace DTech.InAppFlex
 
         public bool IsInitialized { get; private set; }
 
+        private string _storeName;
         private IStoreService _storeService;
         private IProductService _productService;
         private IPurchaseService _purchaseService;
@@ -47,6 +49,7 @@ namespace DTech.InAppFlex
             _restoreAdapters = new HashSet<IRestoreAdapter>(restoreAdapters);
             _purchaseQueue = new Queue<PurchaseQueueItem>();
             _productsByStoreId = new Dictionary<string, IProductInfo>();
+            _storeIdsByProductId = new Dictionary<string, string>();
             _earlyPendingOrders = new Dictionary<string, PendingOrder>();
             _handledOrderKeys = new HashSet<string>();
             _pendingResponses = new Dictionary<string, PurchaseResponse>();
@@ -56,9 +59,11 @@ namespace DTech.InAppFlex
         }
 
         internal InAppPurchaseService(IProductCollection productCollection, IEnumerable<IRestoreAdapter> restoreAdapters,
-                                      IStoreService storeService, IProductService productService, IPurchaseService purchaseService)
+                                      IStoreService storeService, IProductService productService, IPurchaseService purchaseService,
+                                      string storeName = null)
                 : this(productCollection, restoreAdapters)
         {
+            _storeName = storeName;
             _storeService = storeService;
             _productService = productService;
             _purchaseService = purchaseService;
@@ -79,31 +84,24 @@ namespace DTech.InAppFlex
 
             if (_storeService == null)
             {
-                StoreController storeController = UnityIAPServices.StoreController();
+                _storeName = UnityIAPServices.GetDefaultStore();
+                StoreController storeController = UnityIAPServices.StoreController(_storeName);
                 _storeService = storeController;
                 _productService = storeController;
                 _purchaseService = storeController;
             }
 
-            _lifecycleVersion++;
-            Subscribe();
-            _productsByStoreId.Clear();
-            for (int i = 0; i < _productCollection.Count; i++)
+            _disconnectMessage = null;
+            if (!TryBuildProductLookup(out string error))
             {
-                IProductInfo productInfo = _productCollection[i];
-                if (string.IsNullOrEmpty(productInfo.StoreId))
-                {
-                    Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Product: {productInfo.Id} has no store id and is skipped.");
-                    continue;
-                }
-
-                _productsByStoreId[productInfo.StoreId] = productInfo;
-                Debug.Log($"[{nameof(InAppPurchaseService)}] Product: {productInfo.StoreId} was been added!");
+                FailInitialization(error);
+                return;
             }
 
+            _lifecycleVersion++;
+            Subscribe();
             Debug.Log($"[{nameof(InAppPurchaseService)}] Begin initialize purchasing...");
             _purchaseService.ProcessPendingOrdersOnPurchasesFetched(false);
-            _disconnectMessage = null;
             _initializationStage = InitializationStage.Connecting;
             try
             {
@@ -211,9 +209,8 @@ namespace DTech.InAppFlex
                 return false;
             }
 
-            IProductInfo productInfo = FindProductInfo(productId);
-            return !string.IsNullOrEmpty(productInfo?.StoreId) &&
-                   _subscriptions.TryGetValue(productInfo.StoreId, out subscriptionInfo) &&
+            return productId != null && _storeIdsByProductId.TryGetValue(productId, out string storeId) &&
+                   _subscriptions.TryGetValue(storeId, out subscriptionInfo) &&
                    subscriptionInfo != null;
         }
 
@@ -269,7 +266,7 @@ namespace DTech.InAppFlex
 
         private static string GetStoreId(Order order)
         {
-            string storeId = GetCartItem(order)?.Product?.definition?.id;
+            string storeId = GetCartItem(order)?.Product?.definition?.storeSpecificId;
             if (!string.IsNullOrEmpty(storeId))
             {
                 return storeId;
@@ -363,10 +360,15 @@ namespace DTech.InAppFlex
 
         private IProductInfo FindProductInfo(string productId)
         {
+            if (productId != null && _storeIdsByProductId.TryGetValue(productId, out string storeId))
+            {
+                return _productsByStoreId[storeId];
+            }
+
             for (int i = 0; i < _productCollection.Count; i++)
             {
                 IProductInfo productInfo = _productCollection[i];
-                if (productInfo.Id == productId)
+                if (productInfo != null && productInfo.Id == productId)
                 {
                     return productInfo;
                 }
@@ -375,11 +377,76 @@ namespace DTech.InAppFlex
             return null;
         }
 
+        private bool TryBuildProductLookup(out string error)
+        {
+            error = null;
+            _productsByStoreId.Clear();
+            _storeIdsByProductId.Clear();
+            for (int i = 0; i < _productCollection.Count; i++)
+            {
+                IProductInfo productInfo = _productCollection[i];
+                string storeId;
+                try
+                {
+                    storeId = productInfo.ResolveStoreId(_storeName);
+                }
+                catch (Exception exception)
+                {
+                    error = $"Could not resolve a store ID for product '{productInfo?.Id}': {exception.Message}";
+                    break;
+                }
+
+                if (string.IsNullOrWhiteSpace(storeId))
+                {
+                    Debug.LogWarning($"[{nameof(InAppPurchaseService)}] Product: {productInfo?.Id} has no store id and is skipped.");
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(productInfo.Id))
+                {
+                    error = $"Product with store ID '{storeId}' has no product ID.";
+                    break;
+                }
+
+                if (_productsByStoreId.ContainsKey(storeId))
+                {
+                    error = $"Duplicate product store ID '{storeId}' for store '{_storeName}'.";
+                    break;
+                }
+
+                if (_storeIdsByProductId.ContainsKey(productInfo.Id))
+                {
+                    error = $"Duplicate product ID '{productInfo.Id}'.";
+                    break;
+                }
+
+                _productsByStoreId.Add(storeId, productInfo);
+                _storeIdsByProductId.Add(productInfo.Id, storeId);
+                Debug.Log($"[{nameof(InAppPurchaseService)}] Product: {storeId} was been added!");
+            }
+
+            if (error == null && _productsByStoreId.Count > 0)
+            {
+                return true;
+            }
+
+            error ??= $"No products have a store ID for store '{_storeName}'.";
+            _productsByStoreId.Clear();
+            _storeIdsByProductId.Clear();
+            return false;
+        }
+
         private Product GetStoreProduct(IProductInfo productInfo)
         {
-            return string.IsNullOrEmpty(productInfo?.StoreId) || _productService == null
-                    ? null
-                    : _productService.GetProductById(productInfo.StoreId);
+            if (productInfo?.Id == null || _productService == null ||
+                !_storeIdsByProductId.TryGetValue(productInfo.Id, out string storeId))
+            {
+                return null;
+            }
+
+            // Unity IAP searches its cache by logical ID before checking the actual store SKU.
+            Product product = _productService.GetProductById(storeId);
+            return product?.definition?.storeSpecificId == storeId ? product : null;
         }
 
         private void TryProcessNextPurchase()
@@ -399,7 +466,7 @@ namespace DTech.InAppFlex
 
         private bool IsCurrentPurchase(string storeId)
         {
-            return _isPurchaseProcessing && (string.IsNullOrEmpty(storeId) || storeId == _currentItem.Info.StoreId);
+            return _isPurchaseProcessing && (string.IsNullOrEmpty(storeId) || storeId == _currentItem.Product.definition.storeSpecificId);
         }
 
         private PurchaseResponse CreateResponse(IProductInfo productInfo, Order order, Product product)
@@ -610,9 +677,9 @@ namespace DTech.InAppFlex
             }
 
             var definitions = new List<ProductDefinition>(_productsByStoreId.Count);
-            foreach (IProductInfo productInfo in _productsByStoreId.Values)
+            foreach (KeyValuePair<string, IProductInfo> entry in _productsByStoreId)
             {
-                definitions.Add(new ProductDefinition(productInfo.StoreId, productInfo.Type));
+                definitions.Add(new ProductDefinition(entry.Key, entry.Value.Type));
             }
 
             _initializationStage = InitializationStage.FetchingProducts;
@@ -657,27 +724,35 @@ namespace DTech.InAppFlex
             {
                 for (int i = 0; i < products.Count; i++)
                 {
-                    string storeId = products[i]?.definition?.id;
-                    if (!string.IsNullOrEmpty(storeId))
+                    string storeId = products[i]?.definition?.storeSpecificId;
+                    if (!string.IsNullOrEmpty(storeId) && _productsByStoreId.ContainsKey(storeId))
                     {
                         fetchedStoreIds.Add(storeId);
                     }
                 }
             }
 
-            if (fetchedStoreIds.Count == 0)
-            {
-                FailInitialization($"Store returned no products for {_productsByStoreId.Count} requested ones.");
-                return;
-            }
-
             var unresolvedStoreIds = new List<string>();
             foreach (string storeId in _productsByStoreId.Keys)
             {
-                if (!fetchedStoreIds.Contains(storeId))
+                Product cachedProduct = _productService.GetProductById(storeId);
+                if (cachedProduct != null && cachedProduct.definition?.storeSpecificId != storeId)
+                {
+                    // The shared Unity IAP cache would also resolve restored orders through this conflicting alias.
+                    FailInitialization($"Store ID '{storeId}' conflicts with a cached Unity IAP product.");
+                    return;
+                }
+
+                if (!fetchedStoreIds.Contains(storeId) || cachedProduct == null)
                 {
                     unresolvedStoreIds.Add(storeId);
                 }
+            }
+
+            if (unresolvedStoreIds.Count == _productsByStoreId.Count)
+            {
+                FailInitialization($"Store returned no products for {_productsByStoreId.Count} requested ones.");
+                return;
             }
 
             if (unresolvedStoreIds.Count > 0)
