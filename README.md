@@ -295,3 +295,8 @@ just as much.
 
 ## License
 MIT. See [LICENSE](LICENSE).
+## Editor updates
+
+Open **Tools → DTech → InAppFlex → Check Update** to check for a new stable release, view its release notes and install it. The editor also checks once per session and opens the window if an update is available. Skip a version or disable automatic prompts with **Skip always**; manual checks remain available, and **Enable automatic checks** resets the preference.
+
+One-click updates require InAppFlex to be installed directly through Unity Package Manager from the official GitHub repository (HTTPS or SSH) or a package registry. Embedded packages, local packages, package dependencies and unitypackage/Assets installations are not changed by the updater; update those manually.
