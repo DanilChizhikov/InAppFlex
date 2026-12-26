@@ -102,9 +102,43 @@ namespace DTech.InAppFlex.Tests.EditorMode
         public void InstalledPackage_RegistryUsesNameAndStableVersion()
         {
             var package = new InstalledPackage("com.dtech.inappflex", new Version(1, 0, 0),
-                PackageSource.Registry, string.Empty);
+                PackageSource.Registry, string.Empty, "https://package.openupm.com");
             Assert.That(package.InstallIdentifier(new UpdateTarget(new Version(2, 0, 0), "2.0.0")),
                 Is.EqualTo("com.dtech.inappflex@2.0.0"));
+        }
+
+        [Test]
+        public void InstalledPackage_SeparatesRegistryCacheAndInstallSources()
+        {
+            var first = new InstalledPackage(InstalledPackage.PackageName, new Version(1, 0, 0),
+                PackageSource.Registry, string.Empty, "https://package.openupm.com");
+            var otherRegistry = new InstalledPackage(InstalledPackage.PackageName, first.Current,
+                PackageSource.Registry, string.Empty, "https://packages.example.com");
+            var updated = new InstalledPackage(InstalledPackage.PackageName, new Version(2, 0, 0),
+                PackageSource.Registry, string.Empty, first.RegistryUrl);
+
+            Assert.That(first.CacheIdentity, Is.Not.EqualTo(otherRegistry.CacheIdentity));
+            Assert.That(first.MatchesSource(otherRegistry), Is.False);
+            Assert.That(first.MatchesSource(updated), Is.True);
+            Assert.That(first.MatchesRegistry(first.Name, first.Source, otherRegistry.RegistryUrl), Is.False);
+            Assert.That(first.MatchesRegistry(first.Name, first.Source, first.RegistryUrl), Is.True);
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase(" ")]
+        public void InstalledPackage_RejectsUnidentifiedRegistry(string registryUrl)
+        {
+            var package = new InstalledPackage(InstalledPackage.PackageName, new Version(1, 0, 0),
+                PackageSource.Registry, string.Empty, registryUrl);
+            var known = new InstalledPackage(InstalledPackage.PackageName, package.Current,
+                PackageSource.Registry, string.Empty, "https://package.openupm.com");
+
+            Assert.That(package.CanUpdate, Is.False);
+            Assert.That(known.MatchesSource(package), Is.False);
+            Assert.That(package.MatchesRegistry(package.Name, package.Source, registryUrl), Is.False);
+            Assert.Throws<InvalidOperationException>(() =>
+                package.InstallIdentifier(new UpdateTarget(new Version(2, 0, 0), "2.0.0")));
         }
 
         [TestCase(PackageSource.Embedded)]

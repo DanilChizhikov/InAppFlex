@@ -12,19 +12,22 @@ namespace DTech.InAppFlex.Editor.Update
         public Version Current { get; }
         public PackageSource Source { get; }
         public string GitUrl { get; }
+        public string RegistryUrl { get; }
 
         public bool CanUpdate =>
             Current != null && Name == PackageName &&
-            (Source == PackageSource.Registry || (Source == PackageSource.Git && IsOfficialGitUrl(GitUrl)));
+            ((Source == PackageSource.Registry && !string.IsNullOrWhiteSpace(RegistryUrl)) ||
+                (Source == PackageSource.Git && IsOfficialGitUrl(GitUrl)));
 
-        public string CacheIdentity => $"{Name}|{Source}|{Current}|{GitUrl}";
+        public string CacheIdentity => $"{Name}|{Source}|{Current}|{GitUrl}|{RegistryUrl}";
 
-        public InstalledPackage(string name, Version current, PackageSource source, string gitUrl)
+        public InstalledPackage(string name, Version current, PackageSource source, string gitUrl, string registryUrl = null)
         {
             Name = name;
             Current = current;
             Source = source;
             GitUrl = gitUrl;
+            RegistryUrl = registryUrl;
         }
 
         public static bool TryResolve(out InstalledPackage package)
@@ -36,9 +39,34 @@ namespace DTech.InAppFlex.Editor.Update
                 return false;
             }
 
-            string gitUrl = info.source == PackageSource.Git ? GitUrlFromPackageId(info.packageId) : string.Empty;
-            package = new InstalledPackage(info.name, VersionTags.Parse(info.version), info.source, gitUrl);
+            package = FromPackageInfo(info);
             return info.isDirectDependency && package.CanUpdate;
+        }
+
+        public static InstalledPackage FromPackageInfo(PackageInfo info)
+        {
+            if (info == null)
+            {
+                return default;
+            }
+
+            string gitUrl = info.source == PackageSource.Git ? GitUrlFromPackageId(info.packageId) : string.Empty;
+            string registryUrl = info.source == PackageSource.Registry ? info.registry?.url : string.Empty;
+            return new InstalledPackage(info.name, VersionTags.Parse(info.version), info.source, gitUrl, registryUrl);
+        }
+
+        public bool MatchesRegistry(string name, PackageSource source, string registryUrl)
+        {
+            return CanUpdate && Source == PackageSource.Registry && Name == name && Source == source &&
+                string.Equals(RegistryUrl, registryUrl, StringComparison.Ordinal);
+        }
+
+        public bool MatchesSource(InstalledPackage other)
+        {
+            return CanUpdate && other.CanUpdate && Name == other.Name && Source == other.Source &&
+                (Source == PackageSource.Registry
+                    ? MatchesRegistry(other.Name, other.Source, other.RegistryUrl)
+                    : string.Equals(GitUrl, other.GitUrl, StringComparison.Ordinal));
         }
 
         public string InstallIdentifier(UpdateTarget target)

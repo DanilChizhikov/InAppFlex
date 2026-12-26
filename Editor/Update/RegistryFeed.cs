@@ -9,17 +9,17 @@ namespace DTech.InAppFlex.Editor.Update
 {
     internal sealed class RegistryFeed : IVersionFeed
     {
-        private readonly string _packageName;
+        private readonly InstalledPackage _package;
 
-        public RegistryFeed(string packageName)
+        public RegistryFeed(InstalledPackage package)
         {
-            _packageName = packageName;
+            _package = package;
         }
 
         public async Task<UpdateTarget> FetchLatestAsync(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            SearchRequest request = Client.Search(_packageName);
+            SearchRequest request = Client.Search(_package.Name);
             await EditorRequests.WaitAsync(request, cancellationToken);
             if (request.Status != StatusCode.Success)
             {
@@ -29,7 +29,7 @@ namespace DTech.InAppFlex.Editor.Update
             UpdateTarget latest = null;
             foreach (PackageInfo info in request.Result ?? Array.Empty<PackageInfo>())
             {
-                if (info.name != _packageName)
+                if (info == null || !_package.MatchesRegistry(info.name, info.source, info.registry?.url))
                 {
                     continue;
                 }

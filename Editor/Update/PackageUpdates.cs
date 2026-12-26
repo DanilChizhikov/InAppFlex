@@ -85,16 +85,24 @@ namespace DTech.InAppFlex.Editor.Update
             SetStatus(UpdateStatus.Installing);
             try
             {
-                AddRequest request = Client.Add(package.InstallIdentifier(target));
-                await EditorRequests.WaitAsync(request, cancellationToken);
-                if (request.Status != StatusCode.Success ||
-                    request.Result == null || request.Result.name != package.Name ||
-                    VersionTags.Parse(request.Result.version) != target.Version)
+                if (package.Source == PackageSource.Registry &&
+                    (await new RegistryFeed(package).FetchLatestAsync(cancellationToken))?.Version != target.Version)
                 {
-                    throw new InvalidOperationException("Package update failed or returned a different version.");
+                    throw new InvalidOperationException("The configured registry or available version changed. Check again.");
                 }
 
-                _package = new InstalledPackage(package.Name, target.Version, package.Source, package.GitUrl);
+                cancellationToken.ThrowIfCancellationRequested();
+                AddRequest request = Client.Add(package.InstallIdentifier(target));
+                await EditorRequests.WaitAsync(request, cancellationToken);
+                InstalledPackage installed = request.Status == StatusCode.Success
+                    ? InstalledPackage.FromPackageInfo(request.Result)
+                    : default;
+                if (!package.MatchesSource(installed) || installed.Current != target.Version)
+                {
+                    throw new InvalidOperationException("Package update failed or returned a different source or version.");
+                }
+
+                _package = installed;
                 SaveCache();
                 SetStatus(UpdateStatus.UpToDate);
             }
@@ -124,7 +132,7 @@ namespace DTech.InAppFlex.Editor.Update
 
         private static IVersionFeed CreateFeed()
         {
-            return _package.Source == PackageSource.Git ? new GitReleaseFeed() : new RegistryFeed(_package.Name);
+            return _package.Source == PackageSource.Git ? new GitReleaseFeed() : new RegistryFeed(_package);
         }
 
         private static async Task CheckAsync(IVersionFeed feed, CancellationToken cancellationToken)
