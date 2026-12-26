@@ -13,7 +13,7 @@ namespace DTech.InAppFlex.Editor.Update
         public static event Action OnChanged;
 
         private const string Tag = "[InAppFlex]";
-        private const string IdentityKey = "DTech.InAppFlex.Update.Identity";
+        private const string IdentityKey = "DTech.InAppFlex.Update.CompatibleIdentity";
         private const string LatestKey = "DTech.InAppFlex.Update.Latest";
 
         private static InstalledPackage _package;
@@ -22,6 +22,8 @@ namespace DTech.InAppFlex.Editor.Update
 
         public static UpdateStatus Status { get; private set; }
         public static Version Current => _package.Current;
+        public static string CurrentText => _package.CurrentText;
+        public static bool CurrentIsPrerelease => _package.IsPrerelease;
         public static Version Latest => _target?.Version;
         public static bool InstallFailed { get; private set; }
 
@@ -85,10 +87,11 @@ namespace DTech.InAppFlex.Editor.Update
             SetStatus(UpdateStatus.Installing);
             try
             {
-                if (package.Source == PackageSource.Registry &&
-                    (await new RegistryFeed(package).FetchLatestAsync(cancellationToken))?.Version != target.Version)
+                UpdateTarget verified = await CreateFeed(package).FetchLatestAsync(cancellationToken);
+                if (verified == null || verified.Version != target.Version || verified.Reference != target.Reference ||
+                    !InstalledPackage.TryResolve(out InstalledPackage resolved) || resolved.CacheIdentity != package.CacheIdentity)
                 {
-                    throw new InvalidOperationException("The configured registry or available version changed. Check again.");
+                    throw new InvalidOperationException("The package source, compatible version or release changed. Check again.");
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
@@ -97,7 +100,7 @@ namespace DTech.InAppFlex.Editor.Update
                 InstalledPackage installed = request.Status == StatusCode.Success
                     ? InstalledPackage.FromPackageInfo(request.Result)
                     : default;
-                if (!package.MatchesSource(installed) || installed.Current != target.Version)
+                if (!package.MatchesSource(installed) || installed.Current != target.Version || installed.IsPrerelease)
                 {
                     throw new InvalidOperationException("Package update failed or returned a different source or version.");
                 }
@@ -130,9 +133,11 @@ namespace DTech.InAppFlex.Editor.Update
             return false;
         }
 
-        private static IVersionFeed CreateFeed()
+        private static IVersionFeed CreateFeed() => CreateFeed(_package);
+
+        private static IVersionFeed CreateFeed(InstalledPackage package)
         {
-            return _package.Source == PackageSource.Git ? new GitReleaseFeed() : new RegistryFeed(_package);
+            return package.Source == PackageSource.Git ? new GitReleaseFeed(package) : new RegistryFeed(package);
         }
 
         private static async Task CheckAsync(IVersionFeed feed, CancellationToken cancellationToken)
@@ -146,7 +151,7 @@ namespace DTech.InAppFlex.Editor.Update
                 UpdateTarget latest = await feed.FetchLatestAsync(cancellationToken);
                 if (latest == null)
                 {
-                    throw new InvalidOperationException("No published stable versions found.");
+                    throw new InvalidOperationException("No compatible stable versions found.");
                 }
 
                 Apply(latest);
@@ -157,7 +162,7 @@ namespace DTech.InAppFlex.Editor.Update
             }
             catch (Exception)
             {
-                Debug.LogWarning($"{Tag} Could not check for updates. Check the connection and try again.");
+                Debug.LogWarning($"{Tag} Could not verify a compatible update. Check again or open the releases page.");
                 SetStatus(UpdateStatus.Failed);
             }
         }
@@ -165,7 +170,7 @@ namespace DTech.InAppFlex.Editor.Update
         private static void Apply(UpdateTarget latest)
         {
             _target = latest;
-            UpdateStatus status = latest != null && latest.Version > _package.Current
+            UpdateStatus status = VersionTags.IsNewer(latest?.Version, _package.Current, _package.IsPrerelease)
                 ? UpdateStatus.Available
                 : UpdateStatus.UpToDate;
             SetStatus(status);

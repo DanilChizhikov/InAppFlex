@@ -10,13 +10,13 @@ namespace DTech.InAppFlex.Editor.Update
     {
         private const string FullChangelogPrefix = "**Full Changelog**";
 
-        public static async Task<List<ReleaseNote>> LoadAsync(Version current, Version latest, CancellationToken cancellationToken)
+        public static async Task<List<ReleaseNote>> LoadAsync(Version current, Version latest, CancellationToken cancellationToken, bool currentPrerelease = false)
         {
             GitHubRelease[] releases = await GitHubApi.GetReleasesAsync(cancellationToken);
-            return Select(releases, current, latest);
+            return Select(releases, current, latest, currentPrerelease);
         }
 
-        internal static List<ReleaseNote> Select(IReadOnlyList<GitHubRelease> releases, Version current, Version latest)
+        internal static List<ReleaseNote> Select(IReadOnlyList<GitHubRelease> releases, Version current, Version latest, bool currentPrerelease = false)
         {
             var notes = new List<ReleaseNote>();
             foreach (GitHubRelease release in releases)
@@ -27,7 +27,7 @@ namespace DTech.InAppFlex.Editor.Update
                 }
 
                 Version version = VersionTags.Parse(release.tag_name);
-                if (version == null || (current != null && version <= current) || (latest != null && version > latest))
+                if (version == null || (current != null && !VersionTags.IsNewer(version, current, currentPrerelease)) || (latest != null && version > latest))
                 {
                     continue;
                 }

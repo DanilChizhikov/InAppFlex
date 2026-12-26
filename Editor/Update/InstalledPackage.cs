@@ -1,5 +1,6 @@
 using System;
 using UnityEditor.PackageManager;
+using UnityEngine;
 using PackageInfo = UnityEditor.PackageManager.PackageInfo;
 
 namespace DTech.InAppFlex.Editor.Update
@@ -10,6 +11,8 @@ namespace DTech.InAppFlex.Editor.Update
 
         public string Name { get; }
         public Version Current { get; }
+        public string CurrentText { get; }
+        public bool IsPrerelease { get; }
         public PackageSource Source { get; }
         public string GitUrl { get; }
         public string RegistryUrl { get; }
@@ -19,12 +22,14 @@ namespace DTech.InAppFlex.Editor.Update
             ((Source == PackageSource.Registry && !string.IsNullOrWhiteSpace(RegistryUrl)) ||
                 (Source == PackageSource.Git && IsOfficialGitUrl(GitUrl)));
 
-        public string CacheIdentity => $"{Name}|{Source}|{Current}|{GitUrl}|{RegistryUrl}";
+        public string CacheIdentity => $"{Name}|{Source}|{CurrentText}|{GitUrl}|{RegistryUrl}|{Application.unityVersion}";
 
-        public InstalledPackage(string name, Version current, PackageSource source, string gitUrl, string registryUrl = null)
+        public InstalledPackage(string name, Version current, PackageSource source, string gitUrl, string registryUrl = null, string currentText = null, bool prerelease = false)
         {
             Name = name;
             Current = current;
+            CurrentText = currentText ?? current?.ToString();
+            IsPrerelease = prerelease;
             Source = source;
             GitUrl = gitUrl;
             RegistryUrl = registryUrl;
@@ -52,7 +57,8 @@ namespace DTech.InAppFlex.Editor.Update
 
             string gitUrl = info.source == PackageSource.Git ? GitUrlFromPackageId(info.packageId) : string.Empty;
             string registryUrl = info.source == PackageSource.Registry ? info.registry?.url : string.Empty;
-            return new InstalledPackage(info.name, VersionTags.Parse(info.version), info.source, gitUrl, registryUrl);
+            VersionTags.TryParseInstalled(info.version, out Version version, out bool prerelease);
+            return new InstalledPackage(info.name, version, info.source, gitUrl, registryUrl, info.version, prerelease);
         }
 
         public bool MatchesRegistry(string name, PackageSource source, string registryUrl)
@@ -96,8 +102,11 @@ namespace DTech.InAppFlex.Editor.Update
             return fragment >= 0 ? url.Substring(0, fragment) : url;
         }
 
-        internal static bool IsOfficialGitUrl(string url)
+        internal static bool IsOfficialGitUrl(string url) => TryGetPackageManifestPath(url, out _);
+
+        internal static bool TryGetPackageManifestPath(string url, out string manifestPath)
         {
+            manifestPath = null;
             if (string.IsNullOrWhiteSpace(url))
             {
                 return false;
@@ -106,6 +115,21 @@ namespace DTech.InAppFlex.Editor.Update
             if (url.StartsWith("git+", StringComparison.Ordinal))
             {
                 url = url.Substring(4);
+            }
+
+            int queryIndex = url.IndexOf('?');
+            string query = queryIndex >= 0 ? url.Substring(queryIndex + 1) : string.Empty;
+            if (queryIndex >= 0)
+            {
+                url = url.Substring(0, queryIndex);
+                if (!TryGetSubdirectory(query, out manifestPath))
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                manifestPath = "package.json";
             }
 
             const string scpPrefix = "git@github.com:";
@@ -124,6 +148,36 @@ namespace DTech.InAppFlex.Editor.Update
             bool validScheme = (uri.Scheme == Uri.UriSchemeHttps && uri.UserInfo.Length == 0) ||
                 (uri.Scheme == "ssh" && uri.UserInfo == "git");
             return validScheme && IsRepositoryPath(uri.AbsolutePath.TrimStart('/'));
+        }
+
+        private static bool TryGetSubdirectory(string query, out string manifestPath)
+        {
+            manifestPath = null;
+            if (!query.StartsWith("path=/", StringComparison.Ordinal) || query.IndexOfAny(new[] { '&', '#', '?' }) >= 0)
+            {
+                return false;
+            }
+
+            string path = Uri.UnescapeDataString(query.Substring("path=/".Length));
+            string[] segments = path.TrimEnd('/').Split('/');
+            foreach (string segment in segments)
+            {
+                if (segment.Length == 0 || segment == "." || segment == ".." || segment.IndexOfAny(new[] { '\\', '#', '?', '%' }) >= 0)
+                {
+                    return false;
+                }
+
+                foreach (char character in segment)
+                {
+                    if (char.IsControl(character))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            manifestPath = string.Join("/", Array.ConvertAll(segments, Uri.EscapeDataString)) + "/package.json";
+            return true;
         }
 
         private static bool IsRepositoryPath(string path)

@@ -33,12 +33,19 @@ namespace DTech.InAppFlex.Editor.Update
             throw new InvalidOperationException("The release feed exceeds the supported page count.");
         }
 
-        private static async Task<string> GetAsync(string path, CancellationToken cancellationToken)
+        public static Task<string> GetManifestAsync(string path, string reference, CancellationToken cancellationToken)
+        {
+            return GetAsync($"/contents/{path}?ref={Uri.EscapeDataString(reference)}", cancellationToken,
+                "application/vnd.github.raw+json");
+        }
+
+        private static async Task<string> GetAsync(string path, CancellationToken cancellationToken,
+            string accept = "application/vnd.github+json")
         {
             cancellationToken.ThrowIfCancellationRequested();
             using UnityWebRequest request = UnityWebRequest.Get(RepositoryUrl + path);
             request.timeout = TimeoutSeconds;
-            request.SetRequestHeader("Accept", "application/vnd.github+json");
+            request.SetRequestHeader("Accept", accept);
             request.SetRequestHeader("User-Agent", "DTech.InAppFlex");
             await EditorRequests.SendAsync(request, cancellationToken);
             if (request.result != UnityWebRequest.Result.Success)

@@ -202,7 +202,7 @@ namespace DTech.InAppFlex.Editor.Update
             };
 
             _versions.text =
-                $"Installed: {Describe(PackageUpdates.Current)}    Latest: {Describe(PackageUpdates.Latest)}";
+                $"Installed: {PackageUpdates.CurrentText ?? "—"}    Latest: {Describe(PackageUpdates.Latest)}";
             _update.text = status == UpdateStatus.Installing ? "Updating…" : "Update";
             _update.SetEnabled(available);
             _check.SetEnabled(!busy);
@@ -217,7 +217,7 @@ namespace DTech.InAppFlex.Editor.Update
                     CancelLoading();
                     _notesVersion = PackageUpdates.Latest;
                     _loading = new CancellationTokenSource();
-                    _ = LoadNotesAsync(PackageUpdates.Current, PackageUpdates.Latest, _loading.Token);
+                    _ = LoadNotesAsync(PackageUpdates.Current, PackageUpdates.Latest, _loading.Token, PackageUpdates.CurrentIsPrerelease);
                 }
                 return;
             }
@@ -231,23 +231,23 @@ namespace DTech.InAppFlex.Editor.Update
             _notesVersion = null;
             string message = status switch
             {
-                UpdateStatus.Checking => "Looking for the latest stable release…",
-                UpdateStatus.UpToDate => "No newer stable version is available.",
+                UpdateStatus.Checking => "Looking for the latest compatible stable release…",
+                UpdateStatus.UpToDate => "No newer compatible stable version is available.",
                 UpdateStatus.Unsupported =>
                     "Install InAppFlex directly via Package Manager (official Git URL or registry). " +
                     "Local, embedded and Assets installations must be updated manually.",
-                UpdateStatus.Failed => "Could not reach the release feed. Check your connection, or open the releases page.",
+                UpdateStatus.Failed => "Could not verify a compatible release. Check again, or open the releases page for details.",
                 _ => "Use Check again to refresh the release feed.",
             };
             ShowMessage(message);
         }
 
-        private async Task LoadNotesAsync(Version current, Version latest, CancellationToken cancellationToken)
+        private async Task LoadNotesAsync(Version current, Version latest, CancellationToken cancellationToken, bool currentPrerelease)
         {
             ShowMessage("Loading release notes…");
             try
             {
-                List<ReleaseNote> notes = await ReleaseNotesLoader.LoadAsync(current, latest, cancellationToken);
+                List<ReleaseNote> notes = await ReleaseNotesLoader.LoadAsync(current, latest, cancellationToken, currentPrerelease);
                 if (!cancellationToken.IsCancellationRequested)
                 {
                     ShowNotes(notes);
