@@ -33,7 +33,7 @@ namespace DTech.InAppFlex.Tests.EditorMode
         public List<IPurchaseResponse> Confirmed { get; } = new();
         public List<bool> Restored { get; } = new();
 
-        public ServiceFixture()
+        public ServiceFixture(string storeName = null)
         {
             Collection = ScriptableObject.CreateInstance<ProductCollection>();
             StoreFixtures.AddProduct(Collection, "coins", ProductType.Consumable, CoinsStoreId);
@@ -47,7 +47,7 @@ namespace DTech.InAppFlex.Tests.EditorMode
             Products.AddProduct(Vip);
             Products.AddProduct(NoAds);
 
-            Service = new InAppPurchaseService(Collection, new IRestoreAdapter[] { RestoreAdapter }, Store, Products, Purchases);
+            Service = new InAppPurchaseService(Collection, new IRestoreAdapter[] { RestoreAdapter }, Store, Products, Purchases, storeName);
             Service.OnInitialized += () => InitializedCount++;
             Service.OnInitializeFailed += exception => InitializeFailures.Add(exception);
             Service.OnPurchased += response => Purchased.Add(response);

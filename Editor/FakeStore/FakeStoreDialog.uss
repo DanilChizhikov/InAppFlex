@@ -1,0 +1,138 @@
+.fake-store {
+    background-color: #171b24;
+    padding: 18px 20px 18px 20px;
+    color: #eef2f8;
+}
+
+.fake-store__content {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.fake-store__badge {
+    align-self: flex-start;
+    white-space: nowrap;
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: #7de5b4;
+    background-color: #203d36;
+    border-radius: 5px;
+    padding: 4px 8px 4px 8px;
+    margin-bottom: 9px;
+}
+
+.fake-store__title {
+    font-size: 21px;
+    -unity-font-style: bold;
+    color: #f4f7fd;
+    margin-bottom: 2px;
+}
+
+.fake-store__subtitle {
+    font-size: 12px;
+    color: #a5afc1;
+    white-space: normal;
+    margin-bottom: 14px;
+}
+
+.fake-store__card {
+    background-color: #232a36;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: #344053;
+    padding: 10px 12px 10px 12px;
+    flex-shrink: 0;
+    margin-bottom: 10px;
+}
+
+.fake-store__eyebrow {
+    font-size: 10px;
+    -unity-font-style: bold;
+    color: #9aa7bc;
+    margin-bottom: 4px;
+}
+
+.fake-store__detail {
+    font-size: 14px;
+    -unity-font-style: bold;
+    white-space: normal;
+    color: #e4ebfa;
+}
+
+.fake-store__result {
+    margin-top: 3px;
+    margin-bottom: 14px;
+}
+
+.fake-store__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    margin-top: 8px;
+}
+
+.fake-store__actions Button {
+    height: 34px;
+    min-width: 88px;
+    border-width: 1px;
+    border-radius: 6px;
+    margin: 3px 0 0 8px;
+    padding: 0 14px 0 14px;
+    -unity-font-style: bold;
+}
+
+.fake-store__secondary {
+    background-color: #293142;
+    color: #e0e7f2;
+    border-color: #414e63;
+}
+
+.fake-store__secondary:hover {
+    background-color: #354054;
+}
+
+.fake-store__primary {
+    background-color: #5ad0a1;
+    border-color: #5ad0a1;
+    color: #102a23;
+}
+
+.fake-store__primary:hover {
+    background-color: #7ae2b8;
+}
+
+.fake-store--light {
+    background-color: #f4f6fa;
+    color: #1a2330;
+}
+
+.fake-store--light .fake-store__badge {
+    background-color: #d7f4e6;
+    color: #17634b;
+}
+
+.fake-store--light .fake-store__title,
+.fake-store--light .fake-store__detail {
+    color: #1a2330;
+}
+
+.fake-store--light .fake-store__subtitle,
+.fake-store--light .fake-store__eyebrow {
+    color: #536178;
+}
+
+.fake-store--light .fake-store__card {
+    background-color: #ffffff;
+    border-color: #dce3ed;
+}
+
+.fake-store--light .fake-store__secondary {
+    background-color: #e2e8f0;
+    border-color: #c9d3df;
+    color: #263346;
+}
+
+.fake-store--light .fake-store__secondary:hover {
+    background-color: #d2dce8;
+}

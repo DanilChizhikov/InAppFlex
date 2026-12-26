@@ -17,6 +17,7 @@
   warning. Failure logs no longer contain transaction IDs or purchase tokens.
 
 ### Added
+- Editor-only UI Toolkit dialog for Unity IAP Fake Store purchases, with the original UI available as a fallback.
 - Optional product IDs per Unity IAP store (including registered custom stores). Existing `StoreId` values and
   `IProductInfo` implementations remain compatible; the default ID is used when no store-specific override exists.
 - EditMode tests for `ProductCollection`, `InAppPurchaseService` and the order receipt parsing, run on every push and

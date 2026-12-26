@@ -3,6 +3,7 @@
     "rootNamespace": "DTech",
     "references": [
         "com.dtech.inappflex",
+        "com.dtech.inappflex.editor",
         "GUID:60bfecf5cb232594891bc622f40d6bed",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
