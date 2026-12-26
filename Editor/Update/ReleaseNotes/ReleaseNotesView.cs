@@ -133,7 +133,7 @@ namespace DTech.InAppFlex.Editor.Update
             header.Add(BuildCopyButton(code));
             container.Add(header);
 
-            var scroll = new ScrollView(ScrollViewMode.Horizontal)
+            var scroll = new ScrollView(ScrollViewMode.VerticalAndHorizontal)
             {
                 style = { maxHeight = CodeMaxHeight }
             };

@@ -318,6 +318,24 @@ namespace DTech.InAppFlex.Tests.EditorMode
         }
 
         [Test]
+        public void ReleaseNotesView_LongCodeBlockAllowsScrollingInBothDirections()
+        {
+            var view = new ReleaseNotesView();
+            string[] lines = new string[80];
+            for (int i = 0; i < lines.Length; i++)
+            {
+                lines[i] = $"{i}: {new string('x', 160)}";
+            }
+
+            view.SetText("```csharp\n" + string.Join("\n", lines) + "\n```");
+
+            ScrollView scroll = view.Q<ScrollView>();
+            Assert.That(scroll, Is.Not.Null);
+            Assert.That(scroll.mode, Is.EqualTo(ScrollViewMode.VerticalAndHorizontal));
+            Assert.That(scroll.Q<Label>().text, Does.Contain(lines[lines.Length - 1]));
+        }
+
+        [Test]
         public void UpdateWindow_BuildsWindowWithUpdateAndCheckControls()
         {
             var window = ScriptableObject.CreateInstance<UpdateWindow>();
